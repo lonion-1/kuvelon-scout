@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "scout-event.v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version","event_id","run_id","ts","tool","tool_version","watch_id","scope_status","http_status","retry_after_sec","findings_count","pipeline_done","is_archived"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "event_id": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "run_id": {"type": "string"},
+    "ts": {"type": "string", "format": "date-time"},
+    "tool": {"type": "string"},
+    "tool_version": {"type": "string"},
+    "watch_id": {"type": "string"},
+    "scope_status": {"enum": ["SCOPED_OK","OUT_OF_SCOPE","UNKNOWN"]},
+    "http_status": {"type": ["integer","null"]},
+    "retry_after_sec": {"type": ["number","null"]},
+    "findings_count": {"type": "integer", "minimum": 0},
+    "pipeline_done": {"type": "boolean"},
+    "is_archived": {"type": "boolean"}
+  }
+}
