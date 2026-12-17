@@ -4,7 +4,7 @@ name: Recon Pipeline (Scout -> Raptors RAW -> Vault Clean)
 
 on:
   schedule:
-    # Jalan tiap 6 jam (UTC) — ubah sesuai kebutuhan biar nggak keduluan duplikat
+    # Jalan tiap 6 jam (UTC) — ubah sesuai kebutuhan
     - cron: "15 */6 * * *"
   workflow_dispatch:
     inputs:
