@@ -86,21 +86,17 @@ jobs:
             exit 1
           fi
 
-          DIR_A="work_a/feed/${SLOT}/${DAY}"
-          DIR_B="work_b/store/${SLOT}/${DAY}"
-          mkdir -p "$DIR_A" "$DIR_B"
-
-          OUT_A1="${DIR_A}/out-${STAMP}.jsonl"
-          OUT_A2="${DIR_A}/meta-${STAMP}.json"
-          OUT_B1="${DIR_B}/item-${STAMP}.jsonl"
-          OUT_B2="${DIR_B}/idx-${STAMP}.jsonl"
-          OUT_B3="${DIR_B}/stat-${STAMP}.json"
+          # 1. RAW masuk ke Raptors (work_a)
+          RAW_DIR="work_a/raw/${SLOT}/${DAY}"
+          mkdir -p "$RAW_DIR"
+          RAW_FILE="${RAW_DIR}/raw-${STAMP}.jsonl"
+          META_FILE="${RAW_DIR}/meta-${STAMP}.json"
 
           ARGS=(
             -config "$CFG"
             -l "$LST"
-            -o "$OUT_A1"
-            -health "$OUT_A2"
+            -o "$RAW_FILE"
+            -health "$META_FILE"
             -jsonl=true
             -silent=true
           )
@@ -114,21 +110,23 @@ jobs:
           set -e
           echo "code=$RC"
 
-          if [ ! -s "$OUT_A1" ]; then
+          if [ ! -s "$RAW_FILE" ]; then
             echo "empty output"
             exit 0
           fi
 
-          "$RUNNER_TEMP/bin_digest" \
-            -in "$OUT_A1" \
-            -out "$OUT_B1" \
-            -stats "$OUT_B3" \
-            -format clean
+          # 2. Parsing di Raptors menghasilkan 1 file .jsonl, lalu salin ke BINGO (work_b)
+          PARSED_LOCAL="${RAW_DIR}/parsed-${STAMP}.jsonl"
+          VAULT_DIR="work_b/parsed/${SLOT}/${DAY}"
+          mkdir -p "$VAULT_DIR"
+          VAULT_FILE="${VAULT_DIR}/parsed-${STAMP}.jsonl"
 
           "$RUNNER_TEMP/bin_digest" \
-            -in "$OUT_A1" \
-            -out "$OUT_B2" \
-            -format train
+            -in "$RAW_FILE" \
+            -out "$PARSED_LOCAL" \
+            -format clean
+
+          cp "$PARSED_LOCAL" "$VAULT_FILE"
 
       - name: Commit A
         run: |
@@ -136,7 +134,7 @@ jobs:
           cd work_a
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A
+          git add raw/
           if git diff --staged --quiet; then
             echo "noop"
             exit 0
@@ -150,7 +148,7 @@ jobs:
           cd work_b
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add store/
+          git add parsed/
           if git diff --staged --quiet; then
             echo "noop"
             exit 0
