@@ -1,12 +1,172 @@
-name: ci
-on: [push,pull_request]
+# Copyright (c) 2026 EazyWhale (https://github.com/lonion-1)
+# SPDX-License-Identifier: MPL-2.0
+name: Recon Pipeline (Scout -> Raptors RAW -> Vault Clean)
+
+on:
+  schedule:
+    # Jalan tiap 6 jam (UTC) — ubah sesuai kebutuhan biar nggak keduluan duplikat
+    - cron: "15 */6 * * *"
+  workflow_dispatch:
+    inputs:
+      program:
+        description: "Nama folder program di Kuvelon-Vault/toml/<program> (kosong = default)"
+        required: false
+        default: "default"
+        type: string
+      max_targets:
+        description: "Batas target opsional (0 = ikuti targets.txt)"
+        required: false
+        default: "0"
+        type: string
+
 permissions:
-  contents: read
+  contents: write
+
+concurrency:
+  group: recon-pipeline-${{ inputs.program || 'default' }}
+  cancel-in-progress: false
+
+env:
+  SCOUT_REPO: "lonion-1/kuvelon-scout"
+  RAPTORS_REPO: "lonion-1/Raptors" # sesuaikan huruf besar/kecil repo RAW kamu
+  VAULT_REPO: ${{ github.repository }}
+
 jobs:
-  test:
+  recon:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with: {go-version: '1.25'}
-      - run: go vet ./... && go test -race ./...
+      - name: 1. Checkout Kuvelon-Vault (TOML, scope, targets, tujuan clean)
+        uses: actions/checkout@v4
+        with:
+          path: vault
+          token: ${{ secrets.VAULT_TOKEN || github.token }}
+
+      - name: 2. Checkout Raptors (tujuan RAW dataset)
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.RAPTORS_REPO }}
+          path: raptors
+          token: ${{ secrets.RAPTORS_TOKEN }}
+
+      - name: 3. Checkout kuvelon-scout (kode Go murni publik)
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.SCOUT_REPO }}
+          path: scout
+
+      - name: 4. Setup Go (sesuai go.mod kuvelon-scout)
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: scout/go.mod
+          cache: false
+
+      - name: 5. Build kuvelon-scout & scout-digest
+        run: |
+          set -euo pipefail
+          cd scout
+          go build -o "$RUNNER_TEMP/kuvelon-scout" ./cmd/kuvelon-scout
+          go build -o "$RUNNER_TEMP/scout-digest" ./cmd/scout-digest
+
+      - name: 6. Jalankan Crawl -> RAW (Raptors) -> Clean (Kuvelon-Vault)
+        env:
+          PROGRAM: ${{ inputs.program || 'default' }}
+        run: |
+          set -euo pipefail
+
+          # Validasi nama program (anti path traversal)
+          if ! [[ "$PROGRAM" =~ ^[A-Za-z0-9._-]+$ ]]; then
+            echo "::error::Nama program tidak valid: $PROGRAM"
+            exit 1
+          fi
+
+          STAMP="$(date -u +%Y-%m-%d)"
+          RUN_TS="$(date -u +%H%M%S)"
+
+          CFG="vault/toml/${PROGRAM}/scout.toml"
+          [ -f "$CFG" ] || CFG="vault/scout.toml"
+          TARGETS="vault/toml/${PROGRAM}/targets.txt"
+          [ -f "$TARGETS" ] || TARGETS="vault/targets.txt"
+          SCOPE="vault/toml/${PROGRAM}/scope.json"
+          [ -f "$SCOPE" ] || SCOPE="vault/scope.json"
+
+          if [ ! -f "$CFG" ] || [ ! -f "$TARGETS" ]; then
+            echo "::error::scout.toml atau targets.txt tidak ditemukan di Kuvelon-Vault."
+            exit 1
+          fi
+
+          RAW_DIR="raptors/raw/${PROGRAM}/${STAMP}"
+          CLEAN_DIR="vault/parsed/${PROGRAM}/${STAMP}"
+          mkdir -p "$RAW_DIR" "$CLEAN_DIR"
+
+          RAW_FILE="${RAW_DIR}/events-${RUN_TS}.jsonl"
+          HEALTH_FILE="${RAW_DIR}/health-${RUN_TS}.json"
+          CLEAN_FILE="${CLEAN_DIR}/clean-${RUN_TS}.jsonl"
+          TRAIN_FILE="${CLEAN_DIR}/train-${RUN_TS}.jsonl"
+          STATS_FILE="${CLEAN_DIR}/stats-${RUN_TS}.json"
+
+          # Jalankan crawler (output mentah langsung ke Raptors)
+          SCOUT_ARGS=(
+            -config "$CFG"
+            -l "$TARGETS"
+            -o "$RAW_FILE"
+            -health "$HEALTH_FILE"
+            -jsonl=true
+            -silent=true
+          )
+          if [ -f "$SCOPE" ]; then
+            SCOUT_ARGS+=(-scope "$SCOPE")
+          fi
+
+          set +e
+          "$RUNNER_TEMP/kuvelon-scout" "${SCOUT_ARGS[@]}"
+          RC=$?
+          set -e
+          echo "[RECON] kuvelon-scout selesai dengan exit code: $RC"
+
+          if [ ! -s "$RAW_FILE" ]; then
+            echo "::warning::Tidak ada event RAW yang dihasilkan pada run ini."
+            exit 0
+          fi
+
+          # Jalankan parser anti-gumoh (RAW Raptors -> Clean & Train Kuvelon-Vault)
+          "$RUNNER_TEMP/scout-digest" \
+            -in "$RAW_FILE" \
+            -out "$CLEAN_FILE" \
+            -stats "$STATS_FILE" \
+            -format clean
+
+          "$RUNNER_TEMP/scout-digest" \
+            -in "$RAW_FILE" \
+            -out "$TRAIN_FILE" \
+            -format train
+
+          echo "[RECON] Pipeline selesai: RAW=$RAW_FILE | CLEAN=$CLEAN_FILE"
+
+      - name: 7. Push RAW ke repo privat Raptors
+        run: |
+          set -euo pipefail
+          cd raptors
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --staged --quiet; then
+            echo "[RAPTORS] Tidak ada data RAW baru."
+            exit 0
+          fi
+          git commit -m "data(raw): recon ${{ inputs.program || 'default' }} $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          git push
+
+      - name: 8. Push CLEAN & TRAIN ke Kuvelon-Vault
+        run: |
+          set -euo pipefail
+          cd vault
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add parsed/
+          if git diff --staged --quiet; then
+            echo "[VAULT] Tidak ada data bersih baru."
+            exit 0
+          fi
+          git commit -m "data(clean): parsed ${{ inputs.program || 'default' }} $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          git push
