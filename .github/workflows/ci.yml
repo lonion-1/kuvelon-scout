@@ -65,7 +65,9 @@ jobs:
           set -euo pipefail
           cd work_s
           go build -o "$RUNNER_TEMP/bin_scout" ./cmd/kuvelon-scout
-          go build -o "$RUNNER_TEMP/bin_digest" ./cmd/scout-digest
+          if [ -d ./cmd/scout-digest ]; then
+            go build -o "$RUNNER_TEMP/bin_digest" ./cmd/scout-digest
+          fi
 
       - name: Execute
         env:
@@ -81,23 +83,28 @@ jobs:
           DAY="$(date -u +%Y-%m-%d)"
           STAMP="$(date -u +%H%M%S)"
 
-          CFG="work_b/toml/${SLOT}/scout.toml"
-          [ -f "$CFG" ] || CFG="work_b/scout.toml"
-          LST="work_b/toml/${SLOT}/targets.txt"
-          [ -f "$LST" ] || LST="work_b/targets.txt"
-          SCP="work_b/toml/${SLOT}/scope.json"
-          [ -f "$SCP" ] || SCP="work_b/scope.json"
+          # Ambil TOML/config dari Vault (work_b)
+          PKG_B="work_b/Kuvelon-Scout"
+          CFG="${PKG_B}/slots/${SLOT}/scout.toml"
+          [ -f "$CFG" ] || CFG="${PKG_B}/scout.toml"
+          LST="${PKG_B}/slots/${SLOT}/targets.txt"
+          [ -f "$LST" ] || LST="${PKG_B}/targets.txt"
+          SCP="${PKG_B}/slots/${SLOT}/scope.json"
+          [ -f "$SCP" ] || SCP="${PKG_B}/scope.json"
 
           if [ ! -f "$CFG" ] || [ ! -f "$LST" ]; then
             echo "::error::Missing required inputs."
             exit 1
           fi
 
-          # 1. RAW masuk ke Raptors (work_a)
-          RAW_DIR="work_a/raw/${SLOT}/${DAY}"
-          mkdir -p "$RAW_DIR"
+          # 1. Scout -> Raptors (RAW)
+          RAW_DIR="work_a/Kuvelon-Scout/raw/${SLOT}/${DAY}"
+          CLEAN_DIR_A="work_a/Kuvelon-Scout/clean/${SLOT}/${DAY}"
+          mkdir -p "$RAW_DIR" "$CLEAN_DIR_A"
+
           RAW_FILE="${RAW_DIR}/raw-${STAMP}.jsonl"
           META_FILE="${RAW_DIR}/meta-${STAMP}.json"
+          CLEAN_FILE_A="${CLEAN_DIR_A}/parsed-${STAMP}.jsonl"
 
           ARGS=(
             -config "$CFG"
@@ -122,18 +129,19 @@ jobs:
             exit 0
           fi
 
-          # 2. Parsing di Raptors menghasilkan 1 file .jsonl, lalu salin ke BINGO (work_b)
-          PARSED_LOCAL="${RAW_DIR}/parsed-${STAMP}.jsonl"
-          VAULT_DIR="work_b/parsed/${SLOT}/${DAY}"
-          mkdir -p "$VAULT_DIR"
-          VAULT_FILE="${VAULT_DIR}/parsed-${STAMP}.jsonl"
+          # 2. Parsing di Raptors -> hanya hasil bersih yang dikirim ke Vault
+          if [ -x "$RUNNER_TEMP/bin_digest" ]; then
+            "$RUNNER_TEMP/bin_digest" \
+              -in "$RAW_FILE" \
+              -out "$CLEAN_FILE_A" \
+              -format clean
 
-          "$RUNNER_TEMP/bin_digest" \
-            -in "$RAW_FILE" \
-            -out "$PARSED_LOCAL" \
-            -format clean
-
-          cp "$PARSED_LOCAL" "$VAULT_FILE"
+            VAULT_DIR="${PKG_B}/parsed/${SLOT}/${DAY}"
+            mkdir -p "$VAULT_DIR"
+            cp "$CLEAN_FILE_A" "${VAULT_DIR}/parsed-${STAMP}.jsonl"
+          else
+            echo "::warning::bin_digest belum tersedia; Vault tidak menerima data RAW."
+          fi
 
       - name: Commit A
         run: |
@@ -141,13 +149,13 @@ jobs:
           cd work_a
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add raw/
+          git add Kuvelon-Scout/
           if git diff --staged --quiet; then
             echo "noop"
             exit 0
           fi
           git commit -m "chore: update $(date -u +%Y%m%dT%H%M%SZ)"
-          git push
+          git push -u origin main
 
       - name: Commit B
         run: |
@@ -155,7 +163,7 @@ jobs:
           cd work_b
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add parsed/
+          git add Kuvelon-Scout/parsed/
           if git diff --staged --quiet; then
             echo "noop"
             exit 0
