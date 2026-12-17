@@ -17,7 +17,7 @@ func TestVerifyAllowsRedirect(t *testing.T) {
 	if !b.Allows("www.example.com") || b.Allows("admin.example.com") || b.Allows("evil.com") {
 		t.Fatal("allows")
 	}
-	g := RedirectGuard(b, 3)
+	g := RedirectGuard(b, RedirectPolicy{MaxHop: 3})
 	req, _ := http.NewRequest("GET", "https://evil.com/", nil)
 	if g(req, nil) == nil {
 		t.Fatal("redirect")
