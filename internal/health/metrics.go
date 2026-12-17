@@ -75,22 +75,22 @@ func (m *Metrics) AddTargets(n int64) {
 		m.targetsTotal.Add(n)
 	}
 }
-func (m *Metrics) IncTargetDone()     { m.targetsDone.Add(1) }
-func (m *Metrics) IncRequest()        { m.requestsTotal.Add(1) }
-func (m *Metrics) IncOK()             { m.requestsOK.Add(1) }
-func (m *Metrics) IncClientErr()      { m.requestsClientErr.Add(1) }
-func (m *Metrics) Inc429()            { m.requests429.Add(1) }
-func (m *Metrics) Inc5xx()            { m.requests5xx.Add(1) }
-func (m *Metrics) IncTimeout()        { m.requestsTimeout.Add(1) }
-func (m *Metrics) IncError()          { m.requestsError.Add(1) }
-func (m *Metrics) IncBlockedScope()   { m.blockedScope.Add(1) }
-func (m *Metrics) IncBlockedNet()     { m.blockedNetguard.Add(1) }
-func (m *Metrics) IncBlockedRobots()  { m.blockedRobots.Add(1) }
-func (m *Metrics) IncWAFChallenge()   { m.wafChallenges.Add(1) }
-func (m *Metrics) IncEventsEmitted()  { m.eventsEmitted.Add(1) }
-func (m *Metrics) IncEventsDropped()  { m.eventsDropped.Add(1) }
-func (m *Metrics) IncRetry()          { m.retriesTotal.Add(1) }
-func (m *Metrics) IncBreakerTrip()    { m.breakerTrips.Add(1) }
+func (m *Metrics) IncTargetDone()    { m.targetsDone.Add(1) }
+func (m *Metrics) IncRequest()       { m.requestsTotal.Add(1) }
+func (m *Metrics) IncOK()            { m.requestsOK.Add(1) }
+func (m *Metrics) IncClientErr()     { m.requestsClientErr.Add(1) }
+func (m *Metrics) Inc429()           { m.requests429.Add(1) }
+func (m *Metrics) Inc5xx()           { m.requests5xx.Add(1) }
+func (m *Metrics) IncTimeout()       { m.requestsTimeout.Add(1) }
+func (m *Metrics) IncError()         { m.requestsError.Add(1) }
+func (m *Metrics) IncBlockedScope()  { m.blockedScope.Add(1) }
+func (m *Metrics) IncBlockedNet()    { m.blockedNetguard.Add(1) }
+func (m *Metrics) IncBlockedRobots() { m.blockedRobots.Add(1) }
+func (m *Metrics) IncWAFChallenge()  { m.wafChallenges.Add(1) }
+func (m *Metrics) IncEventsEmitted() { m.eventsEmitted.Add(1) }
+func (m *Metrics) IncEventsDropped() { m.eventsDropped.Add(1) }
+func (m *Metrics) IncRetry()         { m.retriesTotal.Add(1) }
+func (m *Metrics) IncBreakerTrip()   { m.breakerTrips.Add(1) }
 
 // RecordHTTPStatus mencatat kategori kode status HTTP ke counter yang sesuai.
 func (m *Metrics) RecordHTTPStatus(code int) {

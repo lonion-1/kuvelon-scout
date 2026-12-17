@@ -194,13 +194,13 @@ func TestBuildFingerprint_DropsVolatileHeaders(t *testing.T) {
 	h.Set("X-Request-Id", "req-99")
 
 	fp, err := BuildFingerprint(FingerprintInput{
-		Status:      200,
-		TLSIssuer:   "Let's Encrypt",
-		TLSSAN:      []string{"b.example.com", "a.example.com", "a.example.com"},
-		TLSExpiry:   time.Date(2027, 3, 1, 0, 0, 0, 0, time.UTC),
-		FinalURL:    "https://EXAMPLE.COM:443/API/v1?z=2&a=1",
-		Headers:     h,
-		Body:        "<title>Portal</title>",
+		Status:       200,
+		TLSIssuer:    "Let's Encrypt",
+		TLSSAN:       []string{"b.example.com", "a.example.com", "a.example.com"},
+		TLSExpiry:    time.Date(2027, 3, 1, 0, 0, 0, 0, time.UTC),
+		FinalURL:     "https://EXAMPLE.COM:443/API/v1?z=2&a=1",
+		Headers:      h,
+		Body:         "<title>Portal</title>",
 		FaviconBytes: []byte("foo"),
 	})
 	if err != nil {
