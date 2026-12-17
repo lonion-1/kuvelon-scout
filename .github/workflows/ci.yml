@@ -1,172 +1,25 @@
-name: Sync Worker
-
+name: CI
 on:
-  schedule:
-    - cron: "15 */6 * * *"
+  push:
+    branches: [main]
+  pull_request:
   workflow_dispatch:
-    inputs:
-      slot:
-        description: "Slot profile (optional)"
-        required: false
-        default: "default"
-        type: string
-
 permissions:
-  contents: write
-
+  contents: read
 concurrency:
-  group: sync-worker-${{ inputs.slot || 'default' }}
-  cancel-in-progress: false
-
-env:
-  SRC_REPO: "lonion-1/kuvelon-scout"
-  DST_A_REPO: "lonion-1/Raptors"
-  DST_B_REPO: ${{ github.repository }}
-
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
-  run:
+  build:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
     steps:
-      - name: Fetch B
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
-          path: work_b
-          token: ${{ secrets.BINGO_TOKEN || github.token }}
-
-      - name: Fetch A
-        env:
-          RAPTORS_TOKEN: ${{ secrets.RAPTORS_TOKEN }}
-        run: |
-          set -euo pipefail
-          mkdir -p work_a
-          cd work_a
-          git init --object-format=sha256 -b main
-          git remote add origin "https://x-access-token:${RAPTORS_TOKEN}@github.com/${DST_A_REPO}.git"
-          git fetch --depth=1 origin main || true
-          if git rev-parse --verify origin/main >/dev/null 2>&1; then
-            git checkout -B main origin/main
-          fi
-
-      - name: Fetch S
-        uses: actions/checkout@v4
+          persist-credentials: false
+      - uses: actions/setup-go@v5
         with:
-          repository: ${{ env.SRC_REPO }}
-          path: work_s
-
-      - name: Runtime
-        uses: actions/setup-go@v5
-        with:
-          go-version-file: work_s/go.mod
+          go-version-file: go.mod
           cache: false
-
-      - name: Compile
-        run: |
-          set -euo pipefail
-          cd work_s
-          go build -o "$RUNNER_TEMP/bin_scout" ./cmd/kuvelon-scout
-          if [ -d ./cmd/scout-digest ]; then
-            go build -o "$RUNNER_TEMP/bin_digest" ./cmd/scout-digest
-          fi
-
-      - name: Execute
-        env:
-          SLOT: ${{ inputs.slot || 'default' }}
-        run: |
-          set -euo pipefail
-
-          if ! [[ "$SLOT" =~ ^[A-Za-z0-9._-]+$ ]]; then
-            echo "::error::Invalid input."
-            exit 1
-          fi
-
-          DAY="$(date -u +%Y-%m-%d)"
-          STAMP="$(date -u +%H%M%S)"
-
-          # Ambil TOML/config dari Vault (work_b)
-          PKG_B="work_b/Kuvelon-Scout"
-          CFG="${PKG_B}/slots/${SLOT}/scout.toml"
-          [ -f "$CFG" ] || CFG="${PKG_B}/scout.toml"
-          LST="${PKG_B}/slots/${SLOT}/targets.txt"
-          [ -f "$LST" ] || LST="${PKG_B}/targets.txt"
-          SCP="${PKG_B}/slots/${SLOT}/scope.json"
-          [ -f "$SCP" ] || SCP="${PKG_B}/scope.json"
-
-          if [ ! -f "$CFG" ] || [ ! -f "$LST" ]; then
-            echo "::error::Missing required inputs."
-            exit 1
-          fi
-
-          # 1. Scout -> Raptors (RAW)
-          RAW_DIR="work_a/Kuvelon-Scout/raw/${SLOT}/${DAY}"
-          CLEAN_DIR_A="work_a/Kuvelon-Scout/clean/${SLOT}/${DAY}"
-          mkdir -p "$RAW_DIR" "$CLEAN_DIR_A"
-
-          RAW_FILE="${RAW_DIR}/raw-${STAMP}.jsonl"
-          META_FILE="${RAW_DIR}/meta-${STAMP}.json"
-          CLEAN_FILE_A="${CLEAN_DIR_A}/parsed-${STAMP}.jsonl"
-
-          ARGS=(
-            -config "$CFG"
-            -l "$LST"
-            -o "$RAW_FILE"
-            -health "$META_FILE"
-            -jsonl=true
-            -silent=true
-          )
-          if [ -f "$SCP" ]; then
-            ARGS+=(-scope "$SCP")
-          fi
-
-          set +e
-          "$RUNNER_TEMP/bin_scout" "${ARGS[@]}"
-          RC=$?
-          set -e
-          echo "code=$RC"
-
-          if [ ! -s "$RAW_FILE" ]; then
-            echo "empty output"
-            exit 0
-          fi
-
-          # 2. Parsing di Raptors -> hanya hasil bersih yang dikirim ke Vault
-          if [ -x "$RUNNER_TEMP/bin_digest" ]; then
-            "$RUNNER_TEMP/bin_digest" \
-              -in "$RAW_FILE" \
-              -out "$CLEAN_FILE_A" \
-              -format clean
-
-            VAULT_DIR="${PKG_B}/parsed/${SLOT}/${DAY}"
-            mkdir -p "$VAULT_DIR"
-            cp "$CLEAN_FILE_A" "${VAULT_DIR}/parsed-${STAMP}.jsonl"
-          else
-            echo "::warning::bin_digest belum tersedia; Vault tidak menerima data RAW."
-          fi
-
-      - name: Commit A
-        run: |
-          set -euo pipefail
-          cd work_a
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add Kuvelon-Scout/
-          if git diff --staged --quiet; then
-            echo "noop"
-            exit 0
-          fi
-          git commit -m "chore: update $(date -u +%Y%m%dT%H%M%SZ)"
-          git push -u origin main
-
-      - name: Commit B
-        run: |
-          set -euo pipefail
-          cd work_b
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add Kuvelon-Scout/parsed/
-          if git diff --staged --quiet; then
-            echo "noop"
-            exit 0
-          fi
-          git commit -m "chore: sync $(date -u +%Y%m%dT%H%M%SZ)"
-          git push
+      - run: go vet ./...
+      - run: go test ./...
