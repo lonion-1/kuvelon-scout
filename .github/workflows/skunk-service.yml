@@ -39,7 +39,9 @@ jobs:
     # Bereaksi saat Badger gagal, timeout, atau startup_failure (bukan hanya failure)
     if: >-
       github.event_name != 'workflow_run' ||
-      contains(fromJSON('["failure","timed_out","startup_failure"]'), github.event.workflow_run.conclusion)
+      github.event.workflow_run.conclusion == 'failure' ||
+      github.event.workflow_run.conclusion == 'timed_out' ||
+      github.event.workflow_run.conclusion == 'startup_failure'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
