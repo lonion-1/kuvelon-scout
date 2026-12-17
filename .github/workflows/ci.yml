@@ -35,11 +35,18 @@ jobs:
           token: ${{ secrets.BINGO_TOKEN || github.token }}
 
       - name: Fetch A
-        uses: actions/checkout@v4
-        with:
-          repository: ${{ env.DST_A_REPO }}
-          path: work_a
-          token: ${{ secrets.RAPTORS_TOKEN }}
+        env:
+          RAPTORS_TOKEN: ${{ secrets.RAPTORS_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p work_a
+          cd work_a
+          git init --object-format=sha256 -b main
+          git remote add origin "https://x-access-token:${RAPTORS_TOKEN}@github.com/${DST_A_REPO}.git"
+          git fetch --depth=1 origin main || true
+          if git rev-parse --verify origin/main >/dev/null 2>&1; then
+            git checkout -B main origin/main
+          fi
 
       - name: Fetch S
         uses: actions/checkout@v4
