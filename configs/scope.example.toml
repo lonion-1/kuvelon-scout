@@ -1,9 +1,0 @@
-# Contoh fiktif example.com. Scope asli bertanda tangan
-# hanya di kuvelon-vault, ditarik ke RAM fail-closed.
-scope_id = "watch-0000"
-expires_at = "2027-01-01T00:00:00Z"
-rate_cap_rps = 1
-allowlist = ["example.com", "*.example.com"]
-out_of_scope = ["admin.example.com"]
-required_headers = {}
-signature = "***"
