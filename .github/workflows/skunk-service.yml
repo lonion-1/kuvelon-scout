@@ -7,9 +7,6 @@ on:
   workflow_run:
     workflows: ["Badger Service (Security Audit)"]
     types: [completed]
-  # Alert bawaan GitHub Secret Scanning (jalan bila fitur aktif di repo)
-  secret_scanning_alert:
-    types: [created, reopened]
   workflow_dispatch:
     inputs:
       run_id:
