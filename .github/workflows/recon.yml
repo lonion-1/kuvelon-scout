@@ -1,0 +1,97 @@
+name: Recon
+# Alur terkunci: TOML+target dari Kuvelon-Vault (privat) -> Scout ->
+# RAW terenkripsi age -> Raptors (privat, farming+parsing) -> bersih ke Vault.
+# RAW plaintext tidak pernah di-commit, tidak jadi artifact, log hanya agregat.
+on:
+  workflow_dispatch:
+    inputs:
+      slot:
+        description: "Slot profile di Vault"
+        required: false
+        default: "default"
+        type: string
+      dry_run:
+        description: "Dry run: validasi saja, tanpa tembak target, tanpa push"
+        required: false
+        default: true
+        type: boolean
+permissions:
+  contents: read
+concurrency:
+  group: kuvelon-scout-recon-${{ inputs.slot }}
+  cancel-in-progress: false
+jobs:
+  recon:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Run
+        env:
+          SLOT: ${{ inputs.slot }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          VAULT_TOKEN: ${{ secrets.VAULT_TOKEN }}
+          RAPTORS_TOKEN: ${{ secrets.RAPTORS_TOKEN }}
+          AGE_RECIPIENT: ${{ secrets.AGE_RECIPIENT }}
+        run: |
+          set -euo pipefail
+          set +x
+          [[ "$SLOT" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "::error::slot tidak valid"; exit 1; }
+          [ "$(stat -f -c %T /dev/shm)" = "tmpfs" ] || { echo "::error::/dev/shm bukan tmpfs"; exit 1; }
+          WORK="$(mktemp -d -p /dev/shm kuvelon_XXXXXXXX)"; chmod 700 "$WORK"
+          trap 'find "$WORK" -type f -exec shred -u -z -n 1 {} + 2>/dev/null || true; rm -rf "$WORK"' EXIT
+          for v in VAULT_TOKEN RAPTORS_TOKEN AGE_RECIPIENT; do
+            [ -n "${!v:-}" ] || { echo "::error::secret $v belum dipasang"; exit 1; }
+            echo "::add-mask::${!v}"
+          done
+          git_auth() { # $1=token $2..=git args; token via header, bukan URL/log
+            local tok="$1"; shift
+            git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$tok" | base64 -w0)" "$@"
+          }
+          # 1. Ambil TOML/target/scope dari Vault privat ke RAM
+          git_auth "$VAULT_TOKEN" clone -q --depth 1 https://github.com/lonion-1/kuvelon-vault.git "$WORK/vault"
+          PKG="$WORK/vault/Kuvelon-Scout"
+          CFG="$PKG/slots/$SLOT/scout.toml"; [ -f "$CFG" ] || CFG="$PKG/scout.toml"
+          LST="$PKG/slots/$SLOT/targets.txt"; [ -f "$LST" ] || LST="$PKG/targets.txt"
+          SCP="$PKG/slots/$SLOT/scope.json"; [ -f "$SCP" ] || SCP="$PKG/scope.json"
+          [ -f "$CFG" ] && [ -f "$LST" ] || { echo "::error::config/target slot tidak ditemukan di Vault"; exit 1; }
+          # Masking ***: setiap baris nilai config/target didaftarkan ke masker log
+          while IFS= read -r line; do
+            line="$(printf '%s' "$line" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+            [ -n "$line" ] && echo "::add-mask::$line"
+          done < <(cat "$CFG" "$LST" ${SCP:+"$SCP"} 2>/dev/null || true)
+          TARGETS="$(grep -cvE '^[[:space:]]*(#|$)' "$LST" || true)"
+          echo "targets=$TARGETS dry_run=$DRY_RUN"
+          go build -o "$WORK/bin_scout" ./cmd/kuvelon-scout
+          if [ "$DRY_RUN" = "true" ]; then echo "dry-run OK: config ada, binary terbangun, 0 request, 0 push"; exit 0; fi
+          [ "$TARGETS" -gt 0 ] || { echo "::error::target kosong"; exit 1; }
+          # 2. Scout -> RAW hanya di RAM
+          ARGS=(-config "$CFG" -l "$LST" -o "$WORK/raw.jsonl" -health "$WORK/meta.json" -jsonl=true -silent=true)
+          [ -f "$SCP" ] && ARGS+=(-scope "$SCP")
+          set +e; "$WORK/bin_scout" "${ARGS[@]}" >/dev/null 2>&1; RC=$?; set -e
+          LINES=0; [ -f "$WORK/raw.jsonl" ] && LINES="$(wc -l < "$WORK/raw.jsonl")"
+          echo "scout_exit=$RC raw_lines=$LINES"
+          [ "$LINES" -gt 0 ] || { echo "::error::RAW kosong"; exit 1; }
+          # 3. Enkripsi age -> Raptors privat (farming+parsing di sana)
+          sudo apt-get update -qq && sudo apt-get install -y -qq age >/dev/null
+          DAY="$(date -u +%Y-%m-%d)"; STAMP="$(date -u +%H%M%S)"
+          gzip -9 -n -c "$WORK/raw.jsonl" | age -r "$AGE_RECIPIENT" -o "$WORK/raw.jsonl.gz.age"
+          git_auth "$RAPTORS_TOKEN" clone -q --depth 1 https://github.com/lonion-1/Raptors.git "$WORK/raptors"
+          DEST="$WORK/raptors/Kuvelon-Scout/raw/$SLOT/$DAY"; mkdir -p "$DEST"
+          cp "$WORK/raw.jsonl.gz.age" "$DEST/raw-$STAMP.jsonl.gz.age"
+          (cd "$DEST" && sha256sum "raw-$STAMP.jsonl.gz.age" > "raw-$STAMP.sha256")
+          printf '{"slot":"%s","day":"%s","raw_lines":%s,"scout_exit":%s}\n' "$SLOT" "$DAY" "$LINES" "$RC" > "$DEST/meta-$STAMP.json"
+          cd "$WORK/raptors"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Kuvelon-Scout/raw/
+          git diff --staged --quiet && { echo "noop"; exit 0; }
+          git commit -q -m "chore: raw encrypted $(date -u +%Y%m%dT%H%M%SZ)"
+          git_auth "$RAPTORS_TOKEN" push -q origin main
+          echo "pushed_encrypted=1 raw_lines=$LINES"
