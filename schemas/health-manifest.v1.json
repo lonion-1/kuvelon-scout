@@ -1,0 +1,1 @@
+{"type":"object","additionalProperties":false,"properties":{"run_id":{"type":"string"},"counts":{"type":"object"},"waf_challenge_count":{"type":"integer"},"blocked_count":{"type":"integer"},"exit_code":{"type":"integer"}}}
