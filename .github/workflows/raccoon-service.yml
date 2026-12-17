@@ -1,0 +1,158 @@
+# Copyright (c) 2026 EazyWhale (https://github.com/lonion-1)
+# SPDX-License-Identifier: MPL-2.0
+name: Raccoons Service (Safe Auto-Fix)
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: raccoon-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  raccoon-service:
+    if: >-
+      github.actor != 'github-actions[bot]' &&
+      !startsWith(github.ref, 'refs/heads/chore/raccoon-autofix')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repo
+        # TODO: pin full commit SHA
+        uses: actions/checkout@v4
+
+      - name: Setup Go (mengikuti go.mod)
+        if: hashFiles('**/*.go') != ''
+        # TODO: pin full commit SHA
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: 1. Rapikan JSON/JSONL/MD/TXT secara aman (tanpa Python)
+        run: |
+          set -euo pipefail
+
+          TMPD="$(mktemp -d)"
+          trap 'rm -rf "$TMPD"' EXIT
+          fixed=0
+
+          skip_path() {
+            case "$1" in
+              .git/*|*/.git/*|.github/*|*/.github/*|vendor/*|*/vendor/*|testdata/*|*/testdata/*|state/*|*/state/*|pending/*|*/pending/*|archived/*|*/archived/*|node_modules/*|*/node_modules/*)
+                return 0 ;;
+              *)
+                return 1 ;;
+            esac
+          }
+
+          while IFS= read -r -d '' f; do
+            skip_path "$f" && continue
+            [ -f "$f" ] && [ ! -L "$f" ] || continue
+
+            base="${f##*/}"
+            [[ "$base" == *.* ]] || continue
+            ext="${base##*.}"
+            ext="${ext,,}"
+
+            case "$ext" in
+              json|jsonl|ndjson|md|txt) ;;
+              *) continue ;;
+            esac
+
+            # Lewati file non-UTF-8 atau kosong/hanya spasi
+            iconv -f UTF-8 -t UTF-8 "$f" >/dev/null 2>&1 || continue
+            grep -q '[^[:space:]]' "$f" || continue
+
+            cand="$TMPD/cand"
+            if [ "$ext" = "md" ]; then
+              # Markdown: pertahankan spasi ganda di akhir baris (line break)
+              perl -0777 -pe 's/\r\n/\n/g; s/\r/\n/g; s/\n*\z/\n/' "$f" > "$cand"
+            else
+              # Normalisasi CRLF/CR -> LF, buang spasi/tab akhir baris, satu newline di akhir
+              perl -0777 -pe 's/\r\n/\n/g; s/\r/\n/g; s/[ \t]+(?=\n|\z)//g; s/\n*\z/\n/' "$f" > "$cand"
+            fi
+
+            cmp -s "$f" "$cand" && continue
+
+            # Jaring pengaman semantik khusus JSON / JSONL / NDJSON
+            if [ "$ext" = "json" ]; then
+              if ! jq -S . "$f" > "$TMPD/old.json" 2>/dev/null; then
+                echo "::warning::$f: JSON tidak valid, dilewati"
+                continue
+              fi
+              if ! jq -S . "$cand" > "$TMPD/new.json" 2>/dev/null || ! cmp -s "$TMPD/old.json" "$TMPD/new.json"; then
+                echo "::warning::$f: hasil berbeda makna, dilewati"
+                continue
+              fi
+            elif [ "$ext" = "jsonl" ] || [ "$ext" = "ndjson" ]; then
+              if ! jq -sc . "$f" > "$TMPD/old.json" 2>/dev/null; then
+                echo "::warning::$f: JSONL tidak valid, dilewati"
+                continue
+              fi
+              if ! jq -sc . "$cand" > "$TMPD/new.json" 2>/dev/null || ! cmp -s "$TMPD/old.json" "$TMPD/new.json"; then
+                echo "::warning::$f: hasil JSONL berbeda makna, dilewati"
+                continue
+              fi
+            fi
+
+            cat "$cand" > "$f"
+            fixed=$((fixed + 1))
+          done < <(git ls-files -z)
+
+          echo "[RACCOON] $fixed file teks/JSON dirapikan."
+
+      - name: 2. Format Go (gofmt)
+        if: hashFiles('**/*.go') != ''
+        run: |
+          set -euo pipefail
+          while IFS= read -r -d '' f; do
+            case "$f" in
+              .github/*|vendor/*|*/vendor/*|testdata/*|*/testdata/*) continue ;;
+            esac
+            [ -f "$f" ] && [ ! -L "$f" ] || continue
+            if ! gofmt -w "$f" 2>/dev/null; then
+              echo "::warning::$f: gofmt gagal (syntax error?), dilewati"
+            fi
+          done < <(git ls-files -z '*.go')
+
+      - name: 3. Ajukan hasil lewat Pull Request (tidak push langsung ke main)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BASE_BRANCH: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git checkout -B chore/raccoon-autofix
+          git add -u
+          git reset -- .github/ || true
+
+          if git diff --staged --quiet; then
+            echo "[RACCOON] Semua sudah bersih dan rapi."
+            exit 0
+          fi
+
+          git commit -m "style: Raccoons Service safe auto-fix"
+          git fetch origin chore/raccoon-autofix 2>/dev/null || true
+          git push --force-with-lease -u origin chore/raccoon-autofix
+
+          EXISTING="$(gh pr list -R "$REPO" --head chore/raccoon-autofix --state open \
+            --json number --jq '.[0].number // empty' 2>/dev/null || true)"
+          if [ -n "$EXISTING" ]; then
+            echo "[RACCOON] PR #$EXISTING diperbarui."
+          else
+            gh pr create -R "$REPO" \
+              --base "$BASE_BRANCH" \
+              --head chore/raccoon-autofix \
+              --title "style: Raccoons Service safe auto-fix" \
+              --body "Perapihan otomatis aman (gofmt + normalisasi LF/akhir baris untuk JSON/JSONL/MD/TXT). Folder \`state/\`, \`pending/\`, \`archived/\`, \`testdata/\`, dan \`.github/\` tidak disentuh."
+          fi
