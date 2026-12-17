@@ -1,1 +1,79 @@
-{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","additionalProperties":false,"required":["schema_version","event_id","run_id","ts","tool","tool_version","watch_id","host","scope_status","http_status","retry_after_sec","findings_count","pipeline_done","is_archived","asset_hash","finding_class","evidence_hash","waf_challenge","blocked","fingerprint"],"properties":{"schema_version":{"const":2},"event_id":{"type":"string"},"run_id":{"type":"string"},"ts":{"type":"string"},"tool":{"type":"string"},"tool_version":{"type":"string"},"watch_id":{"type":"string"},"host":{"type":"string"},"scope_status":{"enum":["SCOPED_OK","OUT_OF_SCOPE","UNKNOWN"]},"http_status":{"type":"integer"},"retry_after_sec":{"type":["integer","null"]},"findings_count":{"type":"integer"},"pipeline_done":{"type":"boolean"},"is_archived":{"const":false},"asset_hash":{"type":"string"},"finding_class":{"type":["string","null"],"enum":["probe_candidate",null]},"evidence_hash":{"type":"string"},"waf_challenge":{"type":"boolean"},"blocked":{"type":"boolean"},"fingerprint":{"type":"object","additionalProperties":false,"properties":{"status":{"type":"integer"},"tls_issuer":{"type":"string"},"tls_san":{"type":"array","items":{"type":"string"}},"tls_expiry":{"type":"string"},"final_url_canonical":{"type":"string"},"favicon_mmh3":{"type":"integer"},"favicon_sha256":{"type":"string"},"headers":{"type":"object","additionalProperties":{"type":"string"}},"title_normalized":{"type":"string"}}}}}
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kuvelon.local/scout-event.v2.json",
+  "title": "scout-event.v2",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "event_id",
+    "run_id",
+    "ts",
+    "tool",
+    "tool_version",
+    "watch_id",
+    "host",
+    "scope_status",
+    "http_status",
+    "retry_after_sec",
+    "findings_count",
+    "pipeline_done",
+    "is_archived",
+    "asset_hash",
+    "finding_class",
+    "evidence_hash",
+    "waf_challenge",
+    "blocked",
+    "fingerprint"
+  ],
+  "properties": {
+    "schema_version": { "const": 2 },
+    "event_id": { "type": "string", "minLength": 1 },
+    "run_id": { "type": "string", "minLength": 1 },
+    "ts": { "type": "string", "format": "date-time" },
+    "tool": { "type": "string", "minLength": 1 },
+    "tool_version": { "type": "string" },
+    "watch_id": { "type": "string", "minLength": 1 },
+    "host": { "type": "string", "minLength": 1 },
+    "scope_status": { "type": "string", "minLength": 1 },
+    "http_status": { "type": "integer", "minimum": 0, "maximum": 599 },
+    "retry_after_sec": { "type": ["integer", "null"], "minimum": 0 },
+    "findings_count": { "type": "integer", "minimum": 0 },
+    "pipeline_done": { "type": "boolean" },
+    "is_archived": { "const": false },
+    "asset_hash": { "type": "string", "minLength": 1 },
+    "finding_class": { "enum": ["probe_candidate", null] },
+    "evidence_hash": { "type": "string", "minLength": 1 },
+    "waf_challenge": { "type": "boolean" },
+    "blocked": { "type": "boolean" },
+    "fingerprint": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "tls_issuer",
+        "tls_san",
+        "tls_expiry",
+        "final_url_canonical",
+        "favicon_mmh3",
+        "favicon_sha256",
+        "headers",
+        "title_normalized"
+      ],
+      "properties": {
+        "status": { "type": "integer", "minimum": 0, "maximum": 599 },
+        "tls_issuer": { "type": "string" },
+        "tls_san": { "type": "array", "items": { "type": "string" } },
+        "tls_expiry": { "type": "string" },
+        "final_url_canonical": { "type": "string" },
+        "favicon_mmh3": { "type": "integer" },
+        "favicon_sha256": { "type": "string" },
+        "headers": {
+          "type": "object",
+          "additionalProperties": { "type": "string" }
+        },
+        "title_normalized": { "type": "string" }
+      }
+    }
+  }
+}
