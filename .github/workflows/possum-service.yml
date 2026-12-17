@@ -1,0 +1,153 @@
+# Copyright (c) 2026 EazyWhale (https://github.com/lonion-1)
+# SPDX-License-Identifier: MPL-2.0
+name: Possum Service (Run Cleaner)
+
+on:
+  workflow_run:
+    # Whitelist eksplisit (bukan "*"). Di U2H nanti tambahkan nama workflow recon.yml.
+    workflows: ["Raccoons Service (Safe Auto-Fix)"]
+    types: [completed]
+  schedule:
+    - cron: "17 3 * * *" # sapu harian (UTC)
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Dry run (hanya tampilkan, tidak menghapus)"
+        type: boolean
+        default: true
+
+permissions:
+  actions: write
+
+env:
+  KEEP_FAILED: "true"
+  FAIL_DAYS: "7"
+  # Daftar PERSIS nama workflow yang boleh disapu Possum.
+  # ci.yml, release.yml, Badger Service, dan Skunk Service sengaja TIDAK dimasukkan.
+  ALLOWED_WORKFLOWS: |
+    Raccoons Service (Safe Auto-Fix)
+    Possum Service (Run Cleaner)
+
+jobs:
+  # ---------- Mode cepat: hapus run yang baru selesai (selain diri sendiri) ----------
+  instant:
+    if: >-
+      github.event_name == 'workflow_run' &&
+      github.event.workflow_run.name != 'Possum Service (Run Cleaner)'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Hapus run yang masuk whitelist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_NAME: ${{ github.event.workflow_run.name }}
+          CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+        run: |
+          set -euo pipefail
+
+          is_allowed() {
+            local target="$1" line
+            while IFS= read -r line; do
+              [ -z "$line" ] && continue
+              [ "$line" = "$target" ] && return 0
+            done <<< "$ALLOWED_WORKFLOWS"
+            return 1
+          }
+
+          if ! is_allowed "$RUN_NAME"; then
+            echo "[POSSUM] '$RUN_NAME' tidak ada di whitelist, dilewati."
+            exit 0
+          fi
+
+          case "$CONCLUSION" in
+            success|cancelled|skipped|neutral) ;;
+            *)
+              if [ "$KEEP_FAILED" = "true" ]; then
+                echo "[POSSUM] Run '$RUN_NAME' ($CONCLUSION) disimpan dulu ($FAIL_DAYS hari)."
+                exit 0
+              fi
+              ;;
+          esac
+
+          echo "[POSSUM] Menghapus run '$RUN_NAME' (ID: $RUN_ID, hasil: $CONCLUSION)..."
+          gh api -X DELETE "repos/$REPO/actions/runs/$RUN_ID" --silent \
+            || echo "::warning::[POSSUM] Gagal menghapus run $RUN_ID"
+
+  # ---------- Mode sapu: bersihkan run lama yang masuk whitelist ----------
+  sweep:
+    if: github.event_name != 'workflow_run'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: possum-sweep
+      cancel-in-progress: false
+    steps:
+      - name: Sapu bersih run lama (whitelist saja)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SELF_RUN_ID: ${{ github.run_id }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && format('{0}', inputs.dry_run) || 'false' }}
+        run: |
+          set -euo pipefail
+
+          if [ "$(stat -f -c %T /dev/shm)" != "tmpfs" ]; then
+            echo "::error::[POSSUM] /dev/shm bukan tmpfs, dibatalkan."
+            exit 1
+          fi
+          WORK="$(mktemp -d -p /dev/shm possum_XXXXXXXX)"
+          chmod 700 "$WORK"
+          trap 'rm -rf "$WORK"' EXIT
+
+          is_allowed() {
+            local target="$1" line
+            while IFS= read -r line; do
+              [ -z "$line" ] && continue
+              [ "$line" = "$target" ] && return 0
+            done <<< "$ALLOWED_WORKFLOWS"
+            return 1
+          }
+
+          cutoff="$(date -u -d "-${FAIL_DAYS} days" +%Y-%m-%dT%H:%M:%SZ)"
+          echo "[POSSUM] Batas run gagal: sebelum $cutoff | dry run: $DRY_RUN"
+
+          gh api --paginate "repos/$REPO/actions/runs?status=completed&per_page=100" \
+            --jq '.workflow_runs[] | [.id, (.conclusion // "unknown"), .updated_at, .name] | @tsv' \
+            > "$WORK/runs.tsv"
+
+          total=0
+          deleted=0
+          while IFS=$'\t' read -r id conclusion updated name; do
+            [ -z "${id:-}" ] && continue
+            total=$((total + 1))
+
+            # Jangan hapus run yang sedang berjalan atau workflow di luar whitelist
+            [ "$id" = "$SELF_RUN_ID" ] && continue
+            is_allowed "$name" || continue
+
+            del=0
+            case "$conclusion" in
+              success|cancelled|skipped|neutral) del=1 ;;
+              *)
+                if [ "$KEEP_FAILED" != "true" ] || [[ "$updated" < "$cutoff" ]]; then
+                  del=1
+                fi
+                ;;
+            esac
+
+            if [ "$del" -eq 1 ]; then
+              if [ "$DRY_RUN" = "true" ]; then
+                echo "[DRY] akan dihapus: $id | $name | $conclusion | $updated"
+                deleted=$((deleted + 1))
+              elif gh api -X DELETE "repos/$REPO/actions/runs/$id" --silent; then
+                echo "[DEL] $id | $name | $conclusion"
+                deleted=$((deleted + 1))
+              else
+                echo "::warning::[POSSUM] Gagal menghapus run $id"
+              fi
+            fi
+          done < "$WORK/runs.tsv"
+
+          echo "[POSSUM] $deleted dari $total run completed dibersihkan."
