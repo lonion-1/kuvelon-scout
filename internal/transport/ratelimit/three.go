@@ -49,7 +49,6 @@ func NewThree(hostRPS, programRPS, globalRPS float64) (*Three, error) {
 		globInterval: globInt,
 		conc:         conc,
 		evictAge:     max(maxInt*2, time.Minute),
-		lastSweep:    time.Now(),
 		nowFn:        time.Now,
 	}, nil
 }
@@ -81,7 +80,8 @@ func (t *Three) Wait(ctx context.Context, host, program string) error {
 
 		t.mu.Lock()
 		now := t.nowFn()
-		if now.Sub(t.lastSweep) >= t.evictAge {
+		// Inisialisasi lastSweep secara lazy agar aman terhadap injeksi nowFn dan loncatan jam mundur.
+		if t.lastSweep.IsZero() || now.Before(t.lastSweep) || now.Sub(t.lastSweep) >= t.evictAge {
 			t.evictLocked(now)
 		}
 
