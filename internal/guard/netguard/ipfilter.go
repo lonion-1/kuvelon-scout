@@ -32,16 +32,16 @@ var blockedPrefixes = mustParsePrefixes(
 	"255.255.255.255/32", // limited broadcast
 
 	// IPv6 non-publik / reserved / transisi (rawan menyelundupkan IPv4 internal)
-	"::/128",        // unspecified
-	"::1/128",       // loopback
-	"64:ff9b::/96",  // NAT64 well-known prefix
+	"::/128",         // unspecified
+	"::1/128",        // loopback
+	"64:ff9b::/96",   // NAT64 well-known prefix
 	"64:ff9b:1::/48", // NAT64 local-use prefix
-	"2001::/32",     // Teredo tunneling
-	"2001:db8::/32", // dokumentasi
-	"2002::/16",     // 6to4
-	"fc00::/7",      // unique local address (ULA)
-	"fe80::/10",     // link-local
-	"ff00::/8",      // multicast
+	"2001::/32",      // Teredo tunneling
+	"2001:db8::/32",  // dokumentasi
+	"2002::/16",      // 6to4
+	"fc00::/7",       // unique local address (ULA)
+	"fe80::/10",      // link-local
+	"ff00::/8",       // multicast
 )
 
 func mustParsePrefixes(raw ...string) []netip.Prefix {

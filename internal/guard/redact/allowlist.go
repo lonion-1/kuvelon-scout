@@ -38,16 +38,16 @@ var defaultQueryAllowlist = []string{
 
 // Header sensitif yang selalu disensor walaupun ikut dimasukkan ke allowlist.
 var sensitiveHeaderDenylist = map[string]bool{
-	"authorization":       true,
-	"private-token":       true,
-	"proxy-authorization": true,
-	"cookie":              true,
-	"set-cookie":          true,
+	"authorization":        true,
+	"private-token":        true,
+	"proxy-authorization":  true,
+	"cookie":               true,
+	"set-cookie":           true,
 	"x-amz-security-token": true,
-	"x-api-key":           true,
-	"x-auth-token":        true,
-	"x-csrf-token":        true,
-	"x-xsrf-token":        true,
+	"x-api-key":            true,
+	"x-auth-token":         true,
+	"x-csrf-token":         true,
+	"x-xsrf-token":         true,
 }
 
 // Parameter query sensitif yang selalu disensor nilainya.
