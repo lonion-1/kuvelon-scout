@@ -1,172 +1,159 @@
-# Copyright (c) 2026 EazyWhale (https://github.com/lonion-1)
-# SPDX-License-Identifier: MPL-2.0
-name: Recon Pipeline (Scout -> Raptors RAW -> Vault Clean)
+name: Sync Worker
 
 on:
   schedule:
-    # Jalan tiap 6 jam (UTC) — ubah sesuai kebutuhan
     - cron: "15 */6 * * *"
   workflow_dispatch:
     inputs:
-      program:
-        description: "Nama folder program di Kuvelon-Vault/toml/<program> (kosong = default)"
+      slot:
+        description: "Slot profile (optional)"
         required: false
         default: "default"
-        type: string
-      max_targets:
-        description: "Batas target opsional (0 = ikuti targets.txt)"
-        required: false
-        default: "0"
         type: string
 
 permissions:
   contents: write
 
 concurrency:
-  group: recon-pipeline-${{ inputs.program || 'default' }}
+  group: sync-worker-${{ inputs.slot || 'default' }}
   cancel-in-progress: false
 
 env:
-  SCOUT_REPO: "lonion-1/kuvelon-scout"
-  RAPTORS_REPO: "lonion-1/Raptors" # sesuaikan huruf besar/kecil repo RAW kamu
-  VAULT_REPO: ${{ github.repository }}
+  SRC_REPO: "lonion-1/kuvelon-scout"
+  DST_A_REPO: "lonion-1/Raptors"
+  DST_B_REPO: ${{ github.repository }}
 
 jobs:
-  recon:
+  run:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - name: 1. Checkout Kuvelon-Vault (TOML, scope, targets, tujuan clean)
+      - name: Fetch B
         uses: actions/checkout@v4
         with:
-          path: vault
-          token: ${{ secrets.VAULT_TOKEN || github.token }}
+          path: work_b
+          token: ${{ secrets.BINGO_TOKEN || github.token }}
 
-      - name: 2. Checkout Raptors (tujuan RAW dataset)
+      - name: Fetch A
         uses: actions/checkout@v4
         with:
-          repository: ${{ env.RAPTORS_REPO }}
-          path: raptors
+          repository: ${{ env.DST_A_REPO }}
+          path: work_a
           token: ${{ secrets.RAPTORS_TOKEN }}
 
-      - name: 3. Checkout kuvelon-scout (kode Go murni publik)
+      - name: Fetch S
         uses: actions/checkout@v4
         with:
-          repository: ${{ env.SCOUT_REPO }}
-          path: scout
+          repository: ${{ env.SRC_REPO }}
+          path: work_s
 
-      - name: 4. Setup Go (sesuai go.mod kuvelon-scout)
+      - name: Runtime
         uses: actions/setup-go@v5
         with:
-          go-version-file: scout/go.mod
+          go-version-file: work_s/go.mod
           cache: false
 
-      - name: 5. Build kuvelon-scout & scout-digest
+      - name: Compile
         run: |
           set -euo pipefail
-          cd scout
-          go build -o "$RUNNER_TEMP/kuvelon-scout" ./cmd/kuvelon-scout
-          go build -o "$RUNNER_TEMP/scout-digest" ./cmd/scout-digest
+          cd work_s
+          go build -o "$RUNNER_TEMP/bin_scout" ./cmd/kuvelon-scout
+          go build -o "$RUNNER_TEMP/bin_digest" ./cmd/scout-digest
 
-      - name: 6. Jalankan Crawl -> RAW (Raptors) -> Clean (Kuvelon-Vault)
+      - name: Execute
         env:
-          PROGRAM: ${{ inputs.program || 'default' }}
+          SLOT: ${{ inputs.slot || 'default' }}
         run: |
           set -euo pipefail
 
-          # Validasi nama program (anti path traversal)
-          if ! [[ "$PROGRAM" =~ ^[A-Za-z0-9._-]+$ ]]; then
-            echo "::error::Nama program tidak valid: $PROGRAM"
+          if ! [[ "$SLOT" =~ ^[A-Za-z0-9._-]+$ ]]; then
+            echo "::error::Invalid input."
             exit 1
           fi
 
-          STAMP="$(date -u +%Y-%m-%d)"
-          RUN_TS="$(date -u +%H%M%S)"
+          DAY="$(date -u +%Y-%m-%d)"
+          STAMP="$(date -u +%H%M%S)"
 
-          CFG="vault/toml/${PROGRAM}/scout.toml"
-          [ -f "$CFG" ] || CFG="vault/scout.toml"
-          TARGETS="vault/toml/${PROGRAM}/targets.txt"
-          [ -f "$TARGETS" ] || TARGETS="vault/targets.txt"
-          SCOPE="vault/toml/${PROGRAM}/scope.json"
-          [ -f "$SCOPE" ] || SCOPE="vault/scope.json"
+          CFG="work_b/toml/${SLOT}/scout.toml"
+          [ -f "$CFG" ] || CFG="work_b/scout.toml"
+          LST="work_b/toml/${SLOT}/targets.txt"
+          [ -f "$LST" ] || LST="work_b/targets.txt"
+          SCP="work_b/toml/${SLOT}/scope.json"
+          [ -f "$SCP" ] || SCP="work_b/scope.json"
 
-          if [ ! -f "$CFG" ] || [ ! -f "$TARGETS" ]; then
-            echo "::error::scout.toml atau targets.txt tidak ditemukan di Kuvelon-Vault."
+          if [ ! -f "$CFG" ] || [ ! -f "$LST" ]; then
+            echo "::error::Missing required inputs."
             exit 1
           fi
 
-          RAW_DIR="raptors/raw/${PROGRAM}/${STAMP}"
-          CLEAN_DIR="vault/parsed/${PROGRAM}/${STAMP}"
-          mkdir -p "$RAW_DIR" "$CLEAN_DIR"
+          DIR_A="work_a/feed/${SLOT}/${DAY}"
+          DIR_B="work_b/store/${SLOT}/${DAY}"
+          mkdir -p "$DIR_A" "$DIR_B"
 
-          RAW_FILE="${RAW_DIR}/events-${RUN_TS}.jsonl"
-          HEALTH_FILE="${RAW_DIR}/health-${RUN_TS}.json"
-          CLEAN_FILE="${CLEAN_DIR}/clean-${RUN_TS}.jsonl"
-          TRAIN_FILE="${CLEAN_DIR}/train-${RUN_TS}.jsonl"
-          STATS_FILE="${CLEAN_DIR}/stats-${RUN_TS}.json"
+          OUT_A1="${DIR_A}/out-${STAMP}.jsonl"
+          OUT_A2="${DIR_A}/meta-${STAMP}.json"
+          OUT_B1="${DIR_B}/item-${STAMP}.jsonl"
+          OUT_B2="${DIR_B}/idx-${STAMP}.jsonl"
+          OUT_B3="${DIR_B}/stat-${STAMP}.json"
 
-          # Jalankan crawler (output mentah langsung ke Raptors)
-          SCOUT_ARGS=(
+          ARGS=(
             -config "$CFG"
-            -l "$TARGETS"
-            -o "$RAW_FILE"
-            -health "$HEALTH_FILE"
+            -l "$LST"
+            -o "$OUT_A1"
+            -health "$OUT_A2"
             -jsonl=true
             -silent=true
           )
-          if [ -f "$SCOPE" ]; then
-            SCOUT_ARGS+=(-scope "$SCOPE")
+          if [ -f "$SCP" ]; then
+            ARGS+=(-scope "$SCP")
           fi
 
           set +e
-          "$RUNNER_TEMP/kuvelon-scout" "${SCOUT_ARGS[@]}"
+          "$RUNNER_TEMP/bin_scout" "${ARGS[@]}"
           RC=$?
           set -e
-          echo "[RECON] kuvelon-scout selesai dengan exit code: $RC"
+          echo "code=$RC"
 
-          if [ ! -s "$RAW_FILE" ]; then
-            echo "::warning::Tidak ada event RAW yang dihasilkan pada run ini."
+          if [ ! -s "$OUT_A1" ]; then
+            echo "empty output"
             exit 0
           fi
 
-          # Jalankan parser anti-gumoh (RAW Raptors -> Clean & Train Kuvelon-Vault)
-          "$RUNNER_TEMP/scout-digest" \
-            -in "$RAW_FILE" \
-            -out "$CLEAN_FILE" \
-            -stats "$STATS_FILE" \
+          "$RUNNER_TEMP/bin_digest" \
+            -in "$OUT_A1" \
+            -out "$OUT_B1" \
+            -stats "$OUT_B3" \
             -format clean
 
-          "$RUNNER_TEMP/scout-digest" \
-            -in "$RAW_FILE" \
-            -out "$TRAIN_FILE" \
+          "$RUNNER_TEMP/bin_digest" \
+            -in "$OUT_A1" \
+            -out "$OUT_B2" \
             -format train
 
-          echo "[RECON] Pipeline selesai: RAW=$RAW_FILE | CLEAN=$CLEAN_FILE"
-
-      - name: 7. Push RAW ke repo privat Raptors
+      - name: Commit A
         run: |
           set -euo pipefail
-          cd raptors
+          cd work_a
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
           if git diff --staged --quiet; then
-            echo "[RAPTORS] Tidak ada data RAW baru."
+            echo "noop"
             exit 0
           fi
-          git commit -m "data(raw): recon ${{ inputs.program || 'default' }} $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          git commit -m "chore: update $(date -u +%Y%m%dT%H%M%SZ)"
           git push
 
-      - name: 8. Push CLEAN & TRAIN ke Kuvelon-Vault
+      - name: Commit B
         run: |
           set -euo pipefail
-          cd vault
+          cd work_b
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add parsed/
+          git add store/
           if git diff --staged --quiet; then
-            echo "[VAULT] Tidak ada data bersih baru."
+            echo "noop"
             exit 0
           fi
-          git commit -m "data(clean): parsed ${{ inputs.program || 'default' }} $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          git commit -m "chore: sync $(date -u +%Y%m%dT%H%M%SZ)"
           git push
