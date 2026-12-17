@@ -93,13 +93,11 @@ func newWithCap(rps, maxRPS float64, capErr error) (*Limiter, error) {
 		return nil, err
 	}
 	evictAge := max(interval*2, time.Minute)
-	now := time.Now()
 	return &Limiter{
-		last:      make(map[string]time.Time),
-		interval:  interval,
-		evictAge:  evictAge,
-		lastSweep: now,
-		nowFn:     time.Now,
+		last:     make(map[string]time.Time),
+		interval: interval,
+		evictAge: evictAge,
+		nowFn:    time.Now,
 	}, nil
 }
 
@@ -119,7 +117,8 @@ func (l *Limiter) Wait(ctx context.Context, key string) error {
 
 		l.mu.Lock()
 		now := l.nowFn()
-		if now.Sub(l.lastSweep) >= l.evictAge {
+		// Inisialisasi lastSweep secara lazy agar aman terhadap injeksi nowFn dan loncatan jam mundur.
+		if l.lastSweep.IsZero() || now.Before(l.lastSweep) || now.Sub(l.lastSweep) >= l.evictAge {
 			l.evictLocked(now)
 		}
 
