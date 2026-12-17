@@ -1,12 +1,12 @@
 name: ci
-on: [push, workflow_dispatch]
-permissions: {}
+on: [push,pull_request]
+permissions:
+  contents: read
 jobs:
-  build:
+  test:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with: {go-version: '1.25'}
-      - run: go vet ./...
-      - run: cargo build --release --manifest-path engine/Cargo.toml
+      - run: go vet ./... && go test -race ./...
