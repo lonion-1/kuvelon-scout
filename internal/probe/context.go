@@ -28,30 +28,30 @@ type ExtractedMeta struct {
 
 // ProbeRecord adalah catatan hasil probing ter-redaksi yang dikirim ke EventSink.
 type ProbeRecord struct {
-	SchemaVersion int                  `json:"schema_version"`
-	ObservedAt    time.Time            `json:"observed_at"`
-	Program       string               `json:"program"`
-	TargetURL     string               `json:"target_url"`
-	FinalURL      string               `json:"final_url,omitempty"`
-	Host          string               `json:"host"`
-	ProbeStatus   string               `json:"probe_status"`
-	StatusCode    int                  `json:"status_code,omitempty"`
-	Proto         string               `json:"proto,omitempty"`
-	ContentLength int64                `json:"content_length,omitempty"`
-	RawBytes      int64                `json:"raw_bytes,omitempty"`
-	Truncated     bool                 `json:"truncated,omitempty"`
-	RedirectCount int                  `json:"redirect_count,omitempty"`
-	DurationMS    int64                `json:"duration_ms,omitempty"`
-	Title         string               `json:"title,omitempty"`
-	WAF           string               `json:"waf,omitempty"`
-	SecurityTxt   string               `json:"security_txt,omitempty"`
-	FaviconHash   string               `json:"favicon_hash,omitempty"`
-	Headers       map[string]string    `json:"headers,omitempty"`
+	SchemaVersion int                   `json:"schema_version"`
+	ObservedAt    time.Time             `json:"observed_at"`
+	Program       string                `json:"program"`
+	TargetURL     string                `json:"target_url"`
+	FinalURL      string                `json:"final_url,omitempty"`
+	Host          string                `json:"host"`
+	ProbeStatus   string                `json:"probe_status"`
+	StatusCode    int                   `json:"status_code,omitempty"`
+	Proto         string                `json:"proto,omitempty"`
+	ContentLength int64                 `json:"content_length,omitempty"`
+	RawBytes      int64                 `json:"raw_bytes,omitempty"`
+	Truncated     bool                  `json:"truncated,omitempty"`
+	RedirectCount int                   `json:"redirect_count,omitempty"`
+	DurationMS    int64                 `json:"duration_ms,omitempty"`
+	Title         string                `json:"title,omitempty"`
+	WAF           string                `json:"waf,omitempty"`
+	SecurityTxt   string                `json:"security_txt,omitempty"`
+	FaviconHash   string                `json:"favicon_hash,omitempty"`
+	Headers       map[string]string     `json:"headers,omitempty"`
 	TLS           *transport.TLSSummary `json:"tls,omitempty"`
-	Proxy         transport.ProxyInfo  `json:"proxy"`
-	ErrorCode     string               `json:"error_code,omitempty"`
-	Attempts      int                  `json:"attempts,omitempty"`
-	Extra         map[string]any       `json:"extra,omitempty"`
+	Proxy         transport.ProxyInfo   `json:"proxy"`
+	ErrorCode     string                `json:"error_code,omitempty"`
+	Attempts      int                   `json:"attempts,omitempty"`
+	Extra         map[string]any        `json:"extra,omitempty"`
 }
 
 // ScopeChecker menjadi kontrak verifikasi in-scope (disambung ke internal/guard/scope di main.go).
