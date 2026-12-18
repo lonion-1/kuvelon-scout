@@ -58,7 +58,7 @@ jobs:
           CFG="$PKG/slots/$SLOT/scout.toml"; [ -f "$CFG" ] || CFG="$PKG/scout.toml"
           LST="$PKG/slots/$SLOT/targets.txt"; [ -f "$LST" ] || LST="$PKG/targets.txt"
           SCP="$PKG/slots/$SLOT/scope.json"; [ -f "$SCP" ] || SCP="$PKG/scope.json"
-          [ -f "$CFG" ] && [ -f "$LST" ] || { echo "::error::profile not found"; exit 1; }
+          [ -f "$CFG" ] && [ -f "$LST" ] && [ -f "$SCP" ] || { echo "::error::profile not found"; exit 1; }
           while IFS= read -r line; do
             line="$(printf '%s' "$line" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
             [ -n "$line" ] && echo "::add-mask::$line"
@@ -69,10 +69,18 @@ jobs:
           if [ "$DRY_RUN" = "true" ]; then echo "dry-run OK items=$TARGETS"; exit 0; fi
           [ "$TARGETS" -gt 0 ] || { echo "::error::empty"; exit 1; }
           ARGS=(-config "$CFG" -l "$LST" -o "$WORK/out.jsonl" -health "$WORK/meta.json" -jsonl=true -silent=true)
-          [ -f "$SCP" ] && ARGS+=(-scope "$SCP")
+          ARGS+=(-scope "$SCP")
           set +e; "$WORK/bin_run" "${ARGS[@]}" >/dev/null 2>&1; RC=$?; set -e
           LINES=0; [ -f "$WORK/out.jsonl" ] && LINES="$(wc -l < "$WORK/out.jsonl")"
           echo "exit=$RC lines=$LINES"
+          python3 - "$WORK/meta.json" <<'PYEOF'
+          import json,sys
+          try:
+              m=json.load(open(sys.argv[1])); c=m.get("counts",{})
+              print("health_status=%s health_error=%s health_exit=%s counts=%s" % (m.get("status"),m.get("error_code") or "none",m.get("exit_code"),",".join(f"{k}:{v}" for k,v in sorted(c.items()) if isinstance(v,(int,float)))))
+          except Exception:
+              print("health_status=missing")
+          PYEOF
           [ "$LINES" -gt 0 ] || { echo "::error::empty output"; exit 1; }
           sudo apt-get update -qq && sudo apt-get install -y -qq age >/dev/null
           DAY="$(date -u +%Y-%m-%d)"; STAMP="$(date -u +%H%M%S)"
