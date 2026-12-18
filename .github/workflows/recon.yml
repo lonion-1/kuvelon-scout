@@ -82,8 +82,7 @@ jobs:
               print("health_status=missing")
           PYEOF
           [ "$LINES" -gt 0 ] || { echo "::error::empty output"; exit 1; }
-          sudo apt-get update -qq && sudo apt-get install -y -qq age >/dev/null
-          go install filippo.io/age/extra/age-plugin-pq@latest >/dev/null 2>&1; export PATH="$HOME/go/bin:$PATH"
+          curl -fsSL "https://dl.filippo.io/age/v1.3.2?for=linux/amd64" | tar -xz -C "$WORK"; export PATH="$WORK/age:$PATH"
           DAY="$(date -u +%Y-%m-%d)"; STAMP="$(date -u +%H%M%S)"
           gzip -9 -n -c "$WORK/out.jsonl" | age -r "$LANTERN" -o "$WORK/out.jsonl.gz.age"
           git_auth "$MARBLE" clone -q --depth 1 "https://github.com/${REPO_B}.git" "$WORK/b"
