@@ -29,6 +29,11 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
+      - name: Setup Chrome
+        id: setup-chrome
+        uses: browser-actions/setup-chrome@v1
+        with:
+          chrome-version: stable
       - name: Run
         env:
           SLOT: ${{ inputs.slot }}
